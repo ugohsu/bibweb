@@ -730,6 +730,75 @@ function trimDoi(d) {
   return (d || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/[.,;:)\]'"]+$/, '').trim();
 }
 
+// ─── 手で入力して登録（DOI も BibTeX もない文献） ──────────────────────────────────
+// 項目を埋めるだけで、BibTeX からの登録と同じ形（entry_type・fields）を作る。
+// 著者・編者は 1 行に 1 人で受け、" and " でつなぐ。「姓 名」（全角・半角の空白 1 つ）で
+// 書かれた日本語の名前は「姓, 名」に直す（citekey は姓から作るため。カンマなしだと
+// 最後の語＝名を姓とみなしてしまう）。
+
+const MANUAL_FIELDS = {
+  author:       { label: '著者', multiline: true, hint: '1 行に 1 人。「姓, 名」の形（例: 太田, 裕貴 / Smith, John）' },
+  title:        { label: 'タイトル', required: true },
+  year:         { label: '年', hint: '例: 2024' },
+  journal:      { label: '雑誌名' },
+  volume:       { label: '巻' },
+  number:       { label: '号' },
+  pages:        { label: 'ページ', hint: '例: 1--20' },
+  booktitle:    { label: '書名' },
+  editor:       { label: '編者', multiline: true, hint: '1 行に 1 人。「姓, 名」の形' },
+  publisher:    { label: '出版社' },
+  school:       { label: '大学' },
+  institution:  { label: '発行機関' },
+  howpublished: { label: '媒体・発行元' },
+  url:          { label: 'URL' },
+  doi:          { label: 'DOI', hint: 'あれば' },
+};
+
+// fields: [key] か [key, その種類での呼び名]
+const MANUAL_ENTRY_TYPES = [
+  { value: 'article',       label: '雑誌論文・紀要 (article)',        fields: [['journal'], ['volume'], ['number'], ['pages']] },
+  { value: 'book',          label: '本 (book)',                       fields: [['publisher']] },
+  { value: 'incollection',  label: '本の中の章 (incollection)',       fields: [['booktitle'], ['editor'], ['publisher'], ['pages']] },
+  { value: 'inproceedings', label: '学会の予稿 (inproceedings)',      fields: [['booktitle', '予稿集・学会名'], ['pages']] },
+  { value: 'phdthesis',     label: '博士論文 (phdthesis)',            fields: [['school']] },
+  { value: 'mastersthesis', label: '修士論文 (mastersthesis)',        fields: [['school']] },
+  { value: 'techreport',    label: '報告書・ワーキングペーパー (techreport)', fields: [['institution'], ['number', '番号']] },
+  { value: 'misc',          label: 'その他・Web ページ (misc)',        fields: [['howpublished']] },
+];
+
+function manualFieldList(entryType) {
+  const def = MANUAL_ENTRY_TYPES.find(t => t.value === entryType) || MANUAL_ENTRY_TYPES[MANUAL_ENTRY_TYPES.length - 1];
+  const keys = [['author'], ['title'], ['year'], ...def.fields, ['url'], ['doi']];
+  return keys.map(([key, label]) => ({ key, ...MANUAL_FIELDS[key], label: label || MANUAL_FIELDS[key].label }));
+}
+
+function emptyManualForm(entryType = 'article') {
+  const form = { entry_type: entryType };
+  for (const key of Object.keys(MANUAL_FIELDS)) form[key] = '';
+  return form;
+}
+
+function joinManualNames(text) {
+  return text.split(/\n|;|；/).map(n => n.trim()).filter(Boolean).map(n => {
+    if (/[,，]/.test(n)) return n.replace(/\s*[,，]\s*/, ', ');
+    const parts = n.split(/[\s　]+/);
+    if (CJK_RE.test(n) && parts.length === 2) return parts[0] + ', ' + parts[1];
+    return n;
+  }).join(' and ');
+}
+
+function manualFormToFields(form) {
+  const fields = {};
+  for (const { key } of manualFieldList(form.entry_type)) {
+    let v = (form[key] || '').trim();
+    if (!v) continue;
+    if (key === 'author' || key === 'editor') v = joinManualNames(v);
+    if (key === 'doi') v = trimDoi(v);
+    if (v) fields[key] = v;
+  }
+  return fields;
+}
+
 async function fetchCrossrefBibtex(doiOrUrl) {
   const doi = trimDoi(doiOrUrl);
   if (!doi) throw new Error('DOI が空です');
@@ -964,6 +1033,20 @@ const app = createApp({
     const addCitekeyTouched = ref(false);
     const newAddFieldKey    = ref('');
     const newAddFieldVal    = ref('');
+    const addManual         = ref(false);  // 項目を手で入力する画面か
+    const manualForm        = ref(emptyManualForm());
+    const manualFieldDefs   = computed(() => manualFieldList(manualForm.value.entry_type));
+
+    // スマホ（静的モードだけ）: 一覧と文献の画面を切り替える 1 列の画面にする
+    const isMobile = ref(false);
+    if (STATIC && window.matchMedia) {
+      const mq = window.matchMedia('(max-width: 760px)');
+      isMobile.value = mq.matches;
+      mq.addEventListener('change', (e) => { isMobile.value = e.matches; });
+    }
+
+    // DB の読み直し（サーバーモード。ほかから DB を書いたとき用）
+    const reloading = ref(false);
 
     // ── Computed ───────────────────────────────────────────────────────────
 
@@ -1791,7 +1874,37 @@ const app = createApp({
       addCitekeyTouched.value = false;
       newAddFieldKey.value = '';
       newAddFieldVal.value = '';
+      addManual.value = false;
+      manualForm.value = emptyManualForm();
     }
+
+    function openManualEntry() {
+      addManual.value = true;
+      addError.value = '';
+      addMultiWarn.value = false;
+      addCitekeyTouched.value = false;
+      addParsed.value = null;
+      syncManualEntry();
+    }
+
+    function closeManualEntry() {
+      addManual.value = false;
+      addCitekeyTouched.value = false;
+      addParsed.value = null;
+      parseAddBibText();
+    }
+
+    // 入力欄から登録の中身（addParsed）を作る。タイトルがあるときだけ登録できる。
+    function syncManualEntry() {
+      const fields = manualFormToFields(manualForm.value);
+      if (!fields.title) { addParsed.value = null; return; }
+      const citeKey = (addCitekeyTouched.value && addParsed.value)
+        ? addParsed.value.cite_key
+        : makeCitekey(fields, existingKeySet());
+      addParsed.value = { entry_type: manualForm.value.entry_type, cite_key: citeKey, fields };
+    }
+
+    watch(manualForm, () => { if (addManual.value) syncManualEntry(); }, { deep: true });
 
     function closeAddEntry() {
       showAddEntry.value = false;
@@ -1871,6 +1984,35 @@ const app = createApp({
       showAddEntry.value = false;
       await loadEntries();
       await selectEntry(citeKey);
+    }
+
+    // スマホ: 文献の画面から一覧に戻る。一覧は隠している間に位置を失うので戻す。
+    function backToList() {
+      selectedEntry.value = null;
+      nextTick(() => {
+        if (listViewportRef.value) listViewportRef.value.scrollTop = scrollTop.value;
+      });
+    }
+
+    // 見ている文献・チェック・絞り込み・読んでいる位置はそのままで、DB の中身だけ読み直す。
+    async function reloadData() {
+      if (reloading.value) return;
+      reloading.value = true;
+      try {
+        await loadEntries();
+        await loadTags();
+        if (selectedEntry.value) {
+          const key = selectedEntry.value.cite_key;
+          if (entries.value.some(e => e.cite_key === key)) {
+            selectedEntry.value = await api.getEntry(key);
+            await loadFigures();
+          } else {
+            selectedEntry.value = null;
+          }
+        }
+      } finally {
+        reloading.value = false;
+      }
     }
 
     // ── bibweb の一覧と停止（bibweb --list / --stop と同じ） ──────────────────
@@ -1975,6 +2117,8 @@ const app = createApp({
       exportSelectedDb,
       toggleTagFilter, clearTagFilter, addTag, removeTag, bulkAddTag,
       openAddEntry, closeAddEntry, parseAddBibText, fetchDoiIntoBib,
+      addManual, manualForm, manualFieldDefs, MANUAL_ENTRY_TYPES, openManualEntry, closeManualEntry,
+      isMobile, backToList, reloading, reloadData,
       regenAddCitekey, removeAddField, addAddField, submitAddEntry,
       openCustomViewPicker, handleCustomViewFileInput,
       figureImageUrl, handleFigurePaste, handleFigureDrop, handleFigureFileInput,
@@ -1988,14 +2132,17 @@ const app = createApp({
   },
 
   template: `
-<div class="app">
+<div class="app" :class="{ 'app-mobile': isMobile, 'mobile-detail-open': isMobile && selectedEntry }">
 
   <!-- Header -->
   <header class="header">
     <div class="header-left">
       <span class="header-title">bibweb</span>
       <button class="btn-add-entry" @click="openAddEntry">＋ 新規登録</button>
-      <button class="btn-add-entry" @click="openCustomViewPicker">📄 カスタムビューを開く</button>
+      <button v-if="!isMobile" class="btn-add-entry" @click="openCustomViewPicker">📄 カスタムビューを開く</button>
+      <button v-if="!STATIC" class="btn-add-entry" @click="reloadData" :disabled="reloading"
+              title="DB を読み直します（見ている文献・チェック・絞り込みはそのまま）">
+        {{ reloading ? '読み込み中…' : '🔄 再読み込み' }}</button>
       <input ref="customViewFileInputRef" type="file" accept=".html,.htm" style="display:none"
              @change="handleCustomViewFileInput">
       <button v-if="!STATIC" class="btn-add-entry" @click="openInstances">⏻ bibweb を止める</button>
@@ -2226,6 +2373,7 @@ const app = createApp({
     <main class="detail" v-if="selectedEntry">
 
       <div class="detail-header">
+        <button v-if="isMobile" class="btn-back-list" @click="backToList">← 一覧</button>
         <h1 class="detail-key">{{ selectedEntry.cite_key }}</h1>
         <span class="detail-type-badge">{{ selectedEntry.entry_type }}</span>
       </div>
@@ -2592,7 +2740,34 @@ const app = createApp({
       </div>
 
       <div class="modal-body">
-        <div class="add-entry-section">
+        <div v-if="!addManual" class="add-entry-section manual-entry-switch">
+          <button class="btn btn-manual-entry" @click="openManualEntry">✍ 項目を手で入力する</button>
+          <span class="manual-entry-hint">DOI がなく、BibTeX も手元にない文献（和書・紀要など）はこちら</span>
+        </div>
+
+        <div v-if="addManual" class="add-entry-section">
+          <div class="manual-entry-head">
+            <div class="info-section-label">項目を入力</div>
+            <button class="btn btn-cancel" @click="closeManualEntry">← DOI・BibTeX から登録に戻る</button>
+          </div>
+          <div class="manual-form">
+            <label class="manual-row">
+              <span class="manual-label">種類</span>
+              <select v-model="manualForm.entry_type" class="manual-input">
+                <option v-for="t in MANUAL_ENTRY_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
+              </select>
+            </label>
+            <label v-for="f in manualFieldDefs" :key="f.key" class="manual-row">
+              <span class="manual-label">{{ f.label }}<span v-if="f.required" class="manual-required">*</span></span>
+              <textarea v-if="f.multiline" v-model="manualForm[f.key]" class="manual-input" rows="2"></textarea>
+              <input v-else v-model="manualForm[f.key]" class="manual-input">
+              <span v-if="f.hint" class="manual-hint">{{ f.hint }}</span>
+            </label>
+          </div>
+          <p class="manual-hint">タイトルを入れると citekey ができ、登録できます。空の項目は登録しません。</p>
+        </div>
+
+        <div v-if="!addManual" class="add-entry-section">
           <div class="info-section-label">DOI から取得</div>
           <div class="doi-fetch-row">
             <input v-model="addDoiInput" class="doi-input"
@@ -2605,7 +2780,7 @@ const app = createApp({
           </div>
         </div>
 
-        <div class="add-entry-section">
+        <div v-if="!addManual" class="add-entry-section">
           <div class="info-section-label">BibTeX（1件のみ）</div>
           <textarea v-model="addBibText" class="edit-textarea add-bib-textarea" rows="8"
                     placeholder="@article{key, title={...}, author={Last, First and ...}, year={2026}, ...}"
@@ -2644,7 +2819,7 @@ const app = createApp({
             </div>
           </div>
 
-          <table class="kv-table">
+          <table v-if="!addManual" class="kv-table">
             <tbody>
               <tr>
                 <td class="kv-key">entry_type</td>
@@ -2662,7 +2837,7 @@ const app = createApp({
             </tbody>
           </table>
 
-          <div class="add-form">
+          <div v-if="!addManual" class="add-form">
             <input v-model="newAddFieldKey" placeholder="field_key" class="add-key-input"
                    @keydown.enter.prevent="addAddField">
             <textarea v-model="newAddFieldVal" placeholder="値" class="add-value-input" rows="2"
