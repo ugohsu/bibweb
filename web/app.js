@@ -561,6 +561,7 @@ function cleanAndTitleCase(raw, protectInitials) {
 // MANUAL_AUTHOR_OVERRIDESと同一内容、同期して保守すること。
 const MANUAL_AUTHOR_OVERRIDES = {
   '10.2308/tar-4488012': "Hendrickson, Harvey S. and McIntyre, Edward V.", // Crossref生データは"MCLNTYRE"(lとIの誤字)。2026-08-20確認
+  '10.1093/rfs/hhz132': "Jayaraman, Sudarshan and Wu, Joanna Shuang", // Crossref生データは姓"Shuang Wu"・名"Joanna"（ほかの論文は姓Wu）。2026-11-10確認
 };
 
 function applyManualAuthorOverride(doi, authorField) {
