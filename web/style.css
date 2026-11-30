@@ -1507,3 +1507,8 @@ textarea.manual-input { resize: vertical; }
 .app-mobile .manual-entry-head { flex-wrap: wrap; }
 /* iOS は 16px 未満の入力欄にフォーカスすると拡大するので */
 .app-mobile input, .app-mobile textarea, .app-mobile select { font-size: 16px; }
+.manual-name-read { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 2px; }
+.manual-name-item { font-size: 11px; color: #2e7d32; background: #e8f5e9; border-radius: 3px; padding: 1px 6px; }
+/* カンマなしで読んだ名前（姓と名の取り違えに気づけるよう色を変える） */
+.manual-name-item.manual-name-nocomma { color: #e65100; background: #fff3e0; }
+.app-mobile .manual-name-read { grid-column: 1; }

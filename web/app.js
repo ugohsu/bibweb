@@ -732,12 +732,13 @@ function trimDoi(d) {
 
 // ─── 手で入力して登録（DOI も BibTeX もない文献） ──────────────────────────────────
 // 項目を埋めるだけで、BibTeX からの登録と同じ形（entry_type・fields）を作る。
-// 著者・編者は 1 行に 1 人で受け、" and " でつなぐ。「姓 名」（全角・半角の空白 1 つ）で
-// 書かれた日本語の名前は「姓, 名」に直す（citekey は姓から作るため。カンマなしだと
-// 最後の語＝名を姓とみなしてしまう）。
+// 著者・編者は 1 行に 1 人で受け、" and " でつなぐ。名前は BibTeX の読み方のまま
+// 書き換えない（カンマがあれば前が姓、なければ最後の語が姓。「裕司 大洲」と
+// 「大洲, 裕司」は同じ人）。日本語の「姓 名」を勝手に直すと、正しく書いた名前が
+// 化けるため。代わりに入力欄の下に、どう読み取ったか（姓・名）を出す。
 
 const MANUAL_FIELDS = {
-  author:       { label: '著者', multiline: true, hint: '1 行に 1 人。「姓, 名」の形（例: 太田, 裕貴 / Smith, John）' },
+  author:       { label: '著者', multiline: true, hint: '1 行に 1 人。「姓, 名」の形（例: 太田, 裕貴 / Smith, John）。カンマがないと最後の語を姓とみなします' },
   title:        { label: 'タイトル', required: true },
   year:         { label: '年', hint: '例: 2024' },
   journal:      { label: '雑誌名' },
@@ -778,13 +779,24 @@ function emptyManualForm(entryType = 'article') {
   return form;
 }
 
+function splitManualNames(text) {
+  // 全角のカンマ・空白は半角にそろえる（読み方は変えない）
+  return (text || '').split(/\n|;|；/).map(n => n.replace(/，/g, ',').replace(/　/g, ' ').trim()).filter(Boolean)
+    .map(n => n.replace(/\s*,\s*/, ', ').replace(/\s+/g, ' '));
+}
+
 function joinManualNames(text) {
-  return text.split(/\n|;|；/).map(n => n.trim()).filter(Boolean).map(n => {
-    if (/[,，]/.test(n)) return n.replace(/\s*[,，]\s*/, ', ');
-    const parts = n.split(/[\s　]+/);
-    if (CJK_RE.test(n) && parts.length === 2) return parts[0] + ', ' + parts[1];
-    return n;
-  }).join(' and ');
+  return splitManualNames(text).join(' and ');
+}
+
+// BibTeX の読み方で、1 人ごとの姓と名を返す（入力欄の下に出す確認用）
+function readManualNames(text) {
+  return splitManualNames(text).map(n => {
+    const idx = n.indexOf(',');
+    if (idx >= 0) return { family: n.slice(0, idx).trim(), given: n.slice(idx + 1).trim(), comma: true };
+    const parts = n.split(' ');
+    return { family: parts[parts.length - 1], given: parts.slice(0, -1).join(' '), comma: false };
+  });
 }
 
 function manualFormToFields(form) {
@@ -1036,6 +1048,10 @@ const app = createApp({
     const addManual         = ref(false);  // 項目を手で入力する画面か
     const manualForm        = ref(emptyManualForm());
     const manualFieldDefs   = computed(() => manualFieldList(manualForm.value.entry_type));
+    const manualNameReads   = computed(() => ({
+      author: readManualNames(manualForm.value.author),
+      editor: readManualNames(manualForm.value.editor),
+    }));
 
     // スマホ（静的モードだけ）: 一覧と文献の画面を切り替える 1 列の画面にする
     const isMobile = ref(false);
@@ -2117,7 +2133,7 @@ const app = createApp({
       exportSelectedDb,
       toggleTagFilter, clearTagFilter, addTag, removeTag, bulkAddTag,
       openAddEntry, closeAddEntry, parseAddBibText, fetchDoiIntoBib,
-      addManual, manualForm, manualFieldDefs, MANUAL_ENTRY_TYPES, openManualEntry, closeManualEntry,
+      addManual, manualForm, manualFieldDefs, manualNameReads, MANUAL_ENTRY_TYPES, openManualEntry, closeManualEntry,
       isMobile, backToList, reloading, reloadData,
       regenAddCitekey, removeAddField, addAddField, submitAddEntry,
       openCustomViewPicker, handleCustomViewFileInput,
@@ -2762,6 +2778,12 @@ const app = createApp({
               <textarea v-if="f.multiline" v-model="manualForm[f.key]" class="manual-input" rows="2"></textarea>
               <input v-else v-model="manualForm[f.key]" class="manual-input">
               <span v-if="f.hint" class="manual-hint">{{ f.hint }}</span>
+              <span v-if="manualNameReads[f.key] && manualNameReads[f.key].length" class="manual-name-read">
+                <span v-for="(nm, i) in manualNameReads[f.key]" :key="i" class="manual-name-item"
+                      :class="{ 'manual-name-nocomma': !nm.comma && nm.given }">
+                  姓「{{ nm.family }}」<template v-if="nm.given"> 名「{{ nm.given }}」</template>
+                </span>
+              </span>
             </label>
           </div>
           <p class="manual-hint">タイトルを入れると citekey ができ、登録できます。空の項目は登録しません。</p>
