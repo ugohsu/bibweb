@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>bibweb</title>
+  <!-- 静的モード（GitHub Pages など。Python のサーバーなしで動く）。
+       サーバーで動かす index.html との違いは、ライブラリを CDN から読むことと、
+       static-backend.js（ブラウザの中の SQLite）を app.js の前に読むことだけ。
+       ライブラリの版は bibweb の LIB_URLS と揃える。 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"></div>
+
+<!-- Component templates -->
+<script type="text/x-template" id="tpl-markdown-renderer">
+  <div class="md-content" ref="container"></div>
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3.4/dist/vue.global.prod.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/contrib/auto-render.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2/dist/pako.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sql.js@1.12.0/dist/sql-wasm.js"></script>
+<script src="static-backend.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

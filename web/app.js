@@ -160,7 +160,12 @@ let serverInstance = null;
 const serverRestarted = ref(false);
 const reloadPage = () => location.reload();
 
+// 静的モード（GitHub Pages など。static-backend.js）では、/api/... をブラウザの中の
+// SQLite で処理する。サーバーはないので instance ID の確かめもしない。
+const STATIC = window.BIBWEB_STATIC || null;
+
 async function apiFetch(url, opts = {}) {
+  if (STATIC) return STATIC.fetch(url, opts);
   const headers = new Headers(opts.headers || {});
   if (serverInstance) headers.set('X-Bibweb-Instance', serverInstance);
   const r = await fetch(url, { ...opts, headers });
@@ -1601,6 +1606,7 @@ const app = createApp({
     // ── Methods: 図表メモ (Figures タブ) ───────────────────────────────────
     // 画像は figure_images の行ごと（1 つの図表メモに 0 枚以上）。id は画像の id
     function figureImageUrl(imageId) {
+      if (STATIC) return STATIC.figureImageUrl(imageId);
       return `/api/figure-images/${imageId}`;
     }
 
@@ -1939,6 +1945,7 @@ const app = createApp({
       // state
       entries, selectedEntry, searchQuery, checkedKeys,
       activeTab, activeMdKey, dbPath, serverRestarted, reloadPage,
+      STATIC, staticState: STATIC && STATIC.state, staticDirty: STATIC && STATIC.dirty,
       instancesOpen, instances, instancesError, serverStopped, openInstances, stopInstance,
       sortMode,
       allTags, tagFilterOpen, selectedTags, newTagInput, bulkTagInput,
@@ -1991,10 +1998,35 @@ const app = createApp({
       <button class="btn-add-entry" @click="openCustomViewPicker">📄 カスタムビューを開く</button>
       <input ref="customViewFileInputRef" type="file" accept=".html,.htm" style="display:none"
              @change="handleCustomViewFileInput">
-      <button class="btn-add-entry" @click="openInstances">⏻ bibweb を止める</button>
+      <button v-if="!STATIC" class="btn-add-entry" @click="openInstances">⏻ bibweb を止める</button>
+      <template v-if="STATIC">
+        <button class="btn-add-entry" @click="STATIC.openFilePicker()"
+                title=".db ファイルを開きます（このページに落としても開けます）">📂 DB を開く</button>
+        <button class="btn-add-entry" @click="STATIC.saveDb()"
+                title="いまの DB を .db ファイルとしてダウンロードします">💾 DB を保存</button>
+        <button class="btn-add-entry" @click="STATIC.newDb()">空の DB</button>
+      </template>
     </div>
-    <span class="header-db" :title="dbPath">{{ dbPath }}</span>
+    <span v-if="!STATIC" class="header-db" :title="dbPath">{{ dbPath }}</span>
+    <span v-else class="header-db static-db-status"
+          :title="'DB はこのブラウザの中にだけ保存されています。ほかの PC やブラウザで使うとき、履歴を消す前には「DB を保存」してください。'">
+      {{ staticState.name || '新しい DB' }}
+      <span v-if="staticState.persistError" class="static-db-warn">
+        · ブラウザへの保存に失敗: {{ staticState.persistError }}</span>
+      <span v-else-if="staticDirty" class="static-db-warn">
+        · ファイルに保存していない変更あり{{ staticState.savedAt ? '（前回の保存 ' + STATIC.formatTime(staticState.savedAt) + '）' : '' }}</span>
+      <span v-else-if="staticState.savedAt" class="static-db-ok">
+        · 保存済み（{{ STATIC.formatTime(staticState.savedAt) }}）</span>
+    </span>
   </header>
+
+  <div v-if="STATIC && staticState.stale" class="restarted-overlay">
+    <div class="restarted-box">
+      <p>別のタブで DB が変わりました。</p>
+      <p class="restarted-sub">このタブは古い DB を見ています。このまま編集すると、別のタブの変更が消えます。再読み込みしてください。</p>
+      <button class="btn-restarted-reload" @click="STATIC.reload()">再読み込み</button>
+    </div>
+  </div>
 
   <div v-if="serverRestarted" class="restarted-overlay">
     <div class="restarted-box">
@@ -2654,4 +2686,10 @@ const app = createApp({
 `,
 });
 
-app.mount('#app');
+if (STATIC) {
+  STATIC.ready.then(() => app.mount('#app')).catch((e) => {
+    document.getElementById('app').textContent = 'bibweb を始められませんでした: ' + (e && e.message || e);
+  });
+} else {
+  app.mount('#app');
+}

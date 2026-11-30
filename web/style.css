@@ -144,6 +144,11 @@ body {
   white-space: nowrap;
 }
 
+/* 静的モード（static-backend.js）: DB の名前と、ファイルに保存していない変更の知らせ */
+.static-db-status { font-family: inherit; opacity: 0.95; }
+.static-db-warn { color: #ffe082; font-weight: 600; }
+.static-db-ok { opacity: 0.8; }
+
 /* ─── Sidebar ───────────────────────────────────────────────────────────────── */
 .sidebar {
   width: 300px;
