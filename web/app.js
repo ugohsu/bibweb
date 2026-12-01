@@ -127,10 +127,36 @@ async function renderMarkdown(text, container) {
 
 // ─── Markdown renderer component ──────────────────────────────────────────────
 
+// 式番号 (\tag) は KaTeX が枠の右端に置く (position: absolute; right: 0)。枠より長い式を
+// 横スクロールにすると、番号が画面の幅の位置に残って式に重なる。枠にぎりぎり収まる式でも、
+// 中央に置いた式の右端に番号が重なる。そこで、番号付きの式で「式の幅 + 両側に番号の分」が
+// 枠を超えるものにだけ math-wide を付け、CSS で右に番号の場所を取る (はみ出す式は枠を式の
+// 長さまで広げ、番号は式の後ろ = スクロールした先に出る)。
+// 幅は表示されてから決まる (隠れたタブでは 0) ので、ResizeObserver で大きさが変わるたびに
+// 測り直す。測れないとき (幅 0) は何もしない = 印なしの見え方に戻るだけ。
+const MATH_TAG_SPACE_EM = 3.5;   // style.css の .math-wide の padding-right と揃える
+function fitWideMath(el) {
+  if (!el.isConnected || el.clientWidth === 0) return;
+  const html = el.querySelector('.katex-html');
+  if (!html || !html.querySelector(':scope > .tag')) return;
+  let left = Infinity, right = -Infinity;
+  for (const child of html.children) {
+    if (child.classList.contains('tag')) continue;
+    const r = child.getBoundingClientRect();
+    if (r.width === 0) continue;
+    left = Math.min(left, r.left);
+    right = Math.max(right, r.right);
+  }
+  if (right < left) return;
+  const tagSpace = parseFloat(getComputedStyle(html).fontSize) * MATH_TAG_SPACE_EM;
+  el.classList.toggle('math-wide', (right - left) + 2 * tagSpace > el.clientWidth);
+}
+
 const MarkdownRenderer = {
   template: '#tpl-markdown-renderer',
   props: { content: { type: String, default: '' } },
   mounted() { this.render(); },
+  unmounted() { this.mathObserver?.disconnect(); },
   watch: {
     content() { nextTick(() => this.render()); },
   },
@@ -138,14 +164,31 @@ const MarkdownRenderer = {
     async render() {
       const container = this.$refs.container;
       if (!container) return;
-      if (!this.content) { container.innerHTML = ''; return; }
+      if (!this.content) { container.innerHTML = ''; this.watchMath(container); return; }
       const cached = markdownRenderCache.get(this.content);
       if (cached !== undefined) {
         container.innerHTML = cached;
-        return;
+      } else {
+        await renderMarkdown(this.content, container);
+        markdownRenderCache.set(this.content, container.innerHTML);
       }
-      await renderMarkdown(this.content, container);
-      markdownRenderCache.set(this.content, container.innerHTML);
+      this.watchMath(container);
+    },
+    watchMath(container) {
+      this.mathObserver?.disconnect();
+      this.mathObserver = null;
+      if (typeof ResizeObserver === 'undefined') return;
+      const displays = [...container.querySelectorAll('.katex-display')]
+        .filter(el => el.querySelector('.katex-html > .tag'));
+      if (!displays.length) return;
+      // 印の付け外しで高さ (スクロールバー) が変わり、また呼ばれることがあるので、次の描画の前にまとめて測る。
+      let pending = false;
+      this.mathObserver = new ResizeObserver(() => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => { pending = false; displays.forEach(fitWideMath); });
+      });
+      displays.forEach(el => this.mathObserver.observe(el));
     },
   },
 };

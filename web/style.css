@@ -714,6 +714,13 @@ body {
   background-color: var(--md-bg);
 }
 .md-content .katex-display > .katex { padding: 0 4px; }
+/* 番号付きで、番号を足すと幅を超える式 (JS の fitWideMath が math-wide を付ける): 右に番号の
+   場所を取り (app.js の MATH_TAG_SPACE_EM と揃える)、はみ出す式は枠を式の長さまで広げる。
+   番号は式の後ろに付き、スクロールした先に出る。 */
+.md-content .katex-display.math-wide > .katex > .katex-html {
+  min-width: max-content;
+  padding-right: 3.5em;
+}
 .md-content a { color: #1565c0; }
 
 .plantuml-img { max-width: 100%; }
