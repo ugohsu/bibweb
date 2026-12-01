@@ -693,6 +693,27 @@ body {
 .md-content tr:nth-child(even) { background: #fafafa; }
 .md-content img { max-width: 100%; border-radius: 4px; }
 .md-content hr { border: none; border-top: 1px solid #e0e0e0; margin: 1.2em 0; }
+
+/* 別行立ての数式 ($$...$$) が幅を超えたら、その式だけを横にスクロールする。
+   はみ出しているときだけ、続きのある側の端に影を出す (スクロールの影):
+   背景を覆う白の帯 (local) は中身と一緒に動き、影 (scroll) は枠に留まるので、
+   端までスクロールすると白の帯が影を隠す。--md-bg は置き場所の背景色に合わせる。 */
+.md-content { --md-bg: #fff; }
+.digest-panel .md-content { --md-bg: #fafafa; }
+.md-content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 4px 0 8px;   /* 添字の上下が切れないように・スクロールバーと重ならないように */
+  margin: 0.8em 0;
+  background:
+    linear-gradient(to right, var(--md-bg) 30%, rgba(255, 255, 255, 0)) left center / 32px 100% no-repeat local,
+    linear-gradient(to left,  var(--md-bg) 30%, rgba(255, 255, 255, 0)) right center / 32px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%,    rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)) right center / 12px 100% no-repeat scroll;
+  background-color: var(--md-bg);
+}
+.md-content .katex-display > .katex { padding: 0 4px; }
 .md-content a { color: #1565c0; }
 
 .plantuml-img { max-width: 100%; }
