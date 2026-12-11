@@ -681,7 +681,6 @@ body {
 .md-content table {
   border-collapse: collapse;
   width: 100%;
-  margin: 0.8em 0;
   font-size: 13px;
 }
 .md-content th, .md-content td {
@@ -721,6 +720,25 @@ body {
   min-width: max-content;
   padding-right: 3.5em;
 }
+/* 幅を超える表は、その表だけを横にスクロールする。続きのある側の端に影を出す
+   (印は app.js の fitTable が付ける)。 */
+.md-content .table-frame { position: relative; margin: 0.8em 0; }
+.md-content .table-scroll { overflow-x: auto; }
+.md-content .table-frame::before,
+.md-content .table-frame::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.md-content .table-frame::before { left: 0;  background: linear-gradient(to right, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)); }
+.md-content .table-frame::after  { right: 0; background: linear-gradient(to left,  rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)); }
+.md-content .table-frame.more-left::before,
+.md-content .table-frame.more-right::after { opacity: 1; }
 .md-content a { color: #1565c0; }
 
 .plantuml-img { max-width: 100%; }

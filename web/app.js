@@ -27,6 +27,52 @@ function encodePlantUML(code) {
 // 一度描画したHTMLを使い回す。mermaidはSVGとして確定済みなので再実行不要。
 const markdownRenderCache = new Map();
 
+// コード（``` と ~~~ のブロックと ` `）を避けて、ほかのところだけを fn で書き換える。
+// コードの中の $ や ** を数式・太字にしないため。
+const MD_CODE = /(^|\n)([ \t]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\3[`~]*[ \t]*(?=\n|$)|$)|(?<!`)(`+)(?!`)(?:(?!\n\n)[\s\S])*?[^`]\4(?!`)/g;
+function outsideCode(src, fn) {
+  let out = '', last = 0;
+  for (const m of src.matchAll(MD_CODE)) {
+    out += fn(src.slice(last, m.index)) + m[0];
+    last = m.index + m[0].length;
+  }
+  return out + fn(src.slice(last));
+}
+
+// 「**…（TWFE）**を」のように、記号で始まる・終わる太字が文字と隣り合うと、CommonMark では
+// 太字にならず ** が残る。日本語に多いので、その場合だけ <strong> にする（ほかは marked に任せる）。
+// 有意水準の星（0.05**）を表のセルをまたいで組にしないよう、| は含めない。
+const MD_SYM = /[\p{P}\p{S}]/u, MD_WORD = /[^\s\p{P}\p{S}]/u;
+function strongNextToWord(t) {
+  return t.replace(/(?<![\\*])\*\*(?=[^\s*|])([^*\n|]*?[^\s*|])\*\*(?!\*)/g, (m, x, i, all) => {
+    const before = all[i - 1] || ' ', after = all[i + m.length] || ' ';
+    return (MD_SYM.test(x.at(-1)) && MD_WORD.test(after)) || (MD_SYM.test(x[0]) && MD_WORD.test(before))
+      ? `<strong>${x}</strong>` : m;
+  });
+}
+
+// 行内の数式 ($...$) を hold(中身) に置き換える。金額の $ と見分けるため、開いた $ のすぐ後と
+// 閉じる $ のすぐ前に空白がなく、閉じた後に数字が続かないものを数式とみなす。
+// 「$|t| = $2.05」「$COUNT$1.38」のような書き方は、英字だけか、数字で始まらず記号
+// (\ = < > ^ _) があって日本語を (\text{} の外に) 含まなければ、数式とみなす。\$ はいつもドル記号 (数式の中でも)。
+function replaceInlineMath(t, hold) {
+  const re = /(?<!\\)\$((?:\\.|[^\n$\\])+)\$/g;
+  let out = '', last = 0, m;
+  while ((m = re.exec(t))) {
+    const x = m[1], next = t[m.index + m[0].length] || '';
+    const strict = !/^\s|(?<!\\)\s$/.test(x) && !/\d/.test(next);
+    const loose = /^\s*[A-Za-z]\w*\s*$/.test(x) || (!/^\s*\d/.test(x) && /[\\=<>^_]/.test(x)
+      && !/[　-ヿ一-鿿＀-￯]/.test(x.replace(/\\text\w*\{[^{}]*\}/g, '')));
+    if (strict || loose) {
+      out += t.slice(last, m.index) + hold(x);
+      last = re.lastIndex;
+    } else {
+      re.lastIndex = m.index + 1;  // この $ は金額。次の $ から見直す
+    }
+  }
+  return out + t.slice(last);
+}
+
 async function renderMarkdown(text, container) {
   if (!text || !container) return;
 
@@ -51,21 +97,30 @@ async function renderMarkdown(text, container) {
   });
 
   // Protect display math ($$...$$) from marked.js — must come before inline math.
-  src = src.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => {
+  src = outsideCode(src, t => t.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => {
     const idx = mathBlocks.length;
     mathBlocks.push(math);
     return `<span class="math-display-placeholder" data-idx="${idx}"></span>`;
-  });
+  }));
 
-  // Protect inline math ($...$). Exclude currency patterns like $1,234 by requiring
-  // that the closing $ is preceded by a non-space character.
-  src = src.replace(/\$([^\n$]+?)\$/g, (_, math) => {
+  // Protect inline math ($...$), leaving currency like $1,234 alone.
+  src = outsideCode(src, t => replaceInlineMath(t, math => {
     const idx = mathInlines.length;
     mathInlines.push(math);
     return `<span class="math-inline-placeholder" data-idx="${idx}"></span>`;
-  });
+  }));
+  src = outsideCode(src, strongNextToWord);
 
   container.innerHTML = marked.parse(src);
+
+  // 幅を超える表は、その表だけを横にスクロールする（枠の端の影は fitTable が付ける）
+  container.querySelectorAll('table').forEach(table => {
+    const frame = document.createElement('div');
+    frame.className = 'table-frame';
+    frame.innerHTML = '<div class="table-scroll"></div>';
+    table.replaceWith(frame);
+    frame.firstChild.append(table);
+  });
 
   // Restore math placeholders and render with KaTeX directly.
   if (typeof katex !== 'undefined') {
@@ -152,11 +207,19 @@ function fitWideMath(el) {
   el.classList.toggle('math-wide', (right - left) + 2 * tagSpace > el.clientWidth);
 }
 
+// 幅を超えた表の、続きのある側の端に影を出す印を付ける。数式のように背景で影を描くと、
+// 見出しの行や縞の行の色に隠れるので、枠 (.table-frame) の端に重ねる。
+function fitTable(scroller) {
+  const rest = scroller.scrollWidth - scroller.clientWidth;
+  scroller.parentElement.classList.toggle('more-left', rest > 1 && scroller.scrollLeft > 1);
+  scroller.parentElement.classList.toggle('more-right', rest > 1 && scroller.scrollLeft < rest - 1);
+}
+
 const MarkdownRenderer = {
   template: '#tpl-markdown-renderer',
   props: { content: { type: String, default: '' } },
   mounted() { this.render(); },
-  unmounted() { this.mathObserver?.disconnect(); },
+  unmounted() { this.widthObserver?.disconnect(); },
   watch: {
     content() { nextTick(() => this.render()); },
   },
@@ -164,7 +227,7 @@ const MarkdownRenderer = {
     async render() {
       const container = this.$refs.container;
       if (!container) return;
-      if (!this.content) { container.innerHTML = ''; this.watchMath(container); return; }
+      if (!this.content) { container.innerHTML = ''; this.watchWidth(container); return; }
       const cached = markdownRenderCache.get(this.content);
       if (cached !== undefined) {
         container.innerHTML = cached;
@@ -172,23 +235,29 @@ const MarkdownRenderer = {
         await renderMarkdown(this.content, container);
         markdownRenderCache.set(this.content, container.innerHTML);
       }
-      this.watchMath(container);
+      this.watchWidth(container);
     },
-    watchMath(container) {
-      this.mathObserver?.disconnect();
-      this.mathObserver = null;
+    watchWidth(container) {
+      this.widthObserver?.disconnect();
+      this.widthObserver = null;
+      const tables = [...container.querySelectorAll('.table-scroll')];
+      tables.forEach(el => el.addEventListener('scroll', () => fitTable(el), { passive: true }));
       if (typeof ResizeObserver === 'undefined') return;
       const displays = [...container.querySelectorAll('.katex-display')]
         .filter(el => el.querySelector('.katex-html > .tag'));
-      if (!displays.length) return;
+      if (!displays.length && !tables.length) return;
       // 印の付け外しで高さ (スクロールバー) が変わり、また呼ばれることがあるので、次の描画の前にまとめて測る。
       let pending = false;
-      this.mathObserver = new ResizeObserver(() => {
+      this.widthObserver = new ResizeObserver(() => {
         if (pending) return;
         pending = true;
-        requestAnimationFrame(() => { pending = false; displays.forEach(fitWideMath); });
+        requestAnimationFrame(() => {
+          pending = false;
+          displays.forEach(fitWideMath);
+          tables.forEach(fitTable);
+        });
       });
-      displays.forEach(el => this.mathObserver.observe(el));
+      [...displays, ...tables].forEach(el => this.widthObserver.observe(el));
     },
   },
 };
