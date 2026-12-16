@@ -679,6 +679,32 @@ function cleanAndTitleCase(raw, protectInitials) {
 const MANUAL_AUTHOR_OVERRIDES = {
   '10.2308/tar-4488012': "Hendrickson, Harvey S. and McIntyre, Edward V.", // Crossref生データは"MCLNTYRE"(lとIの誤字)。2026-08-20確認
   '10.1093/rfs/hhz132': "Jayaraman, Sudarshan and Wu, Joanna Shuang", // Crossref生データは姓"Shuang Wu"・名"Joanna"（ほかの論文は姓Wu）。2026-11-10確認
+  // 2026-12-16 追加: CAR 2019〜2021 の会議論文で Crossref の著者に討論者が入っている 22 本（討論者を外した値。
+  // 石川さんの調べ journal_feedback/docs/for_ohsu/2026-12-06_discussant_authors/、ヒトが修正を決定）。cite_key は変えない
+  '10.1111/1911-3846.12490': "Bauer, Tim D. and Estep, Cassandra",
+  '10.1111/1911-3846.12479': "Cade, Nicole L. and Koonce, Lisa and Mendoza, Kim I.",
+  '10.1111/1911-3846.12489': "Garrett, Jace B. and Livingston, Jeffrey A. and Tayler, William B.",
+  '10.1111/1911-3846.12480': "Glover, Steven M. and Taylor, Mark H. and Wu, Yi‐Jing",
+  '10.1111/1911-3846.12482': "Hannan, R. Lynn and McPhee, Gregory P. and Newman, Andrew H. and Tafkov, Ivo D.",
+  '10.1111/1911-3846.12485': "Kallunki, Jenni and Kallunki, Juha‐Pekka and Niemi, Lasse and Nilsson, Henrik",
+  '10.1111/1911-3846.12481': "Kim, Jaewoo and McGuire, Sean T. and Savoy, Steven and Wilson, Ryan",
+  '10.1111/1911-3846.12475': "Lin, Steve and Riccardi, William N. and Wang, Changjiang",
+  '10.1111/1911-3846.12484': "Lynch, Daniel and Romney, Miles and Stomberg, Bridget and Wangerin, Daniel",
+  '10.1111/1911-3846.12486': "Reid, Lauren C. and Carcello, Joseph V. and Li, Chan and Neal, Terry L.",
+  '10.1111/1911-3846.12525': "Wahid, Aida Sijamic and Welch, Kyle",
+  '10.1111/1911-3846.12572': "Badia, Marc and Duro, Miguel and Jorgensen, Bjorn N. and Ormazabal, Gaizka",
+  '10.1111/1911-3846.12585': "Barker, Richard and Penman, Stephen",
+  '10.1111/1911-3846.12581': "Drymiotes, George and Lin, Haijin",
+  '10.1111/1911-3846.12524': "Elliott, W. Brooke and Grant, Stephanie M. and Hobson, Jessen L.",
+  '10.1111/1911-3846.12530': "Ge, Weili and Matsumoto, Dawn and Wang, Emily Jing and Zhang, Jenny Li",
+  '10.1111/1911-3846.12586': "Guggenmos, Ryan D.",
+  '10.1111/1911-3846.12601': "Joshi, Preetika and Outslay, Edmund and Persson, Anh",
+  '10.1111/1911-3846.12569': "Maksymov, Eldar and Pickerd, Jeffrey and Lowe, D. Jordan and Peecher, Mark E. and Reffett, Andrew",
+  '10.1111/1911-3846.12624': "Biggerstaff, Lee E. and Cicero, David C. and Goldie, Brad and Reid, Lauren C.",
+  '10.1111/1911-3846.12625': "Bills, Kenneth L. and Hayne, Christie and Stein, Sarah E.",
+  '10.1111/1911-3846.12638': "Li, Bin and Siciliano, Gianfranco and Venkatachalam, Mohan",
+  // 2026-12-16 追加: Crossref 生データの姓 "Watanabel" は誤記（ヒトが確認）
+  '10.1016/j.pacfin.2020.101298': "Sakawa, Hideaki and Watanabe, Naoki and Yamada, Akihiro and Duppati, Geeta",
 };
 
 function applyManualAuthorOverride(doi, authorField) {
