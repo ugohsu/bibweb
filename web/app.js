@@ -705,6 +705,7 @@ const MANUAL_AUTHOR_OVERRIDES = {
   '10.1111/1911-3846.12638': "Li, Bin and Siciliano, Gianfranco and Venkatachalam, Mohan",
   // 2026-12-16 追加: Crossref 生データの姓 "Watanabel" は誤記（ヒトが確認）
   '10.1016/j.pacfin.2020.101298': "Sakawa, Hideaki and Watanabe, Naoki and Yamada, Akihiro and Duppati, Geeta",
+  '10.1111/j.1540-6261.2009.01447.x': "DellaVigna, Stefano and Pollet, Joshua M.", // Crossref生データは全部大文字"DELLAVIGNA"でtitle case化すると"Dellavigna"になる。2026-12-17確認
 };
 
 function applyManualAuthorOverride(doi, authorField) {
