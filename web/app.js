@@ -1119,6 +1119,13 @@ const app = createApp({
     ];
     const priorityFilter    = ref('normal');  // 'normal' | 'star1' | 'star2' | 'later' | 'all'
     const bulkPriorityInput = ref('');
+    const PRIORITY_FILTER_LABELS = {
+      normal: '後回しを除く', star1: '★1 以上', star2: '★2 以上', later: '後回しのみ', all: '後回しも表示',
+    };
+
+    // スマホの画面: 詳細検索・タグ・優先度・並び順を 1 行に畳み、一覧を広く見せる。
+    // 畳んでいても、効いている条件は行の中に出す（絞ったまま忘れないように）。
+    const mobileFiltersOpen = ref(false);
 
     // 詳細検索（sidebar、既定は折りたたみ）: title/author/year/journal を個別指定して
     // 絞り込む。フィールドをまたぐ組み合わせは常にAND、フィールド内の記法（|=OR、
@@ -1359,6 +1366,20 @@ const app = createApp({
         ? matchedResults.value
         : matchedResults.value.filter(r => matchesPriorityFilter(r.entry))
     );
+
+    const activeFilterLabels = computed(() => {
+      const labels = [];
+      if (priorityFilter.value !== 'normal') labels.push(PRIORITY_FILTER_LABELS[priorityFilter.value]);
+      labels.push(...selectedTags.value);
+      if (advActiveCount.value > 0) labels.push(`詳細検索 ${advActiveCount.value}`);
+      return labels;
+    });
+
+    function clearAllFilters() {
+      priorityFilter.value = 'normal';
+      clearTagFilter();
+      clearAdvFilters();
+    }
 
     // 優先度の絞り込みだけが理由で出ていない件数
     const priorityHiddenCount = computed(() => matchedResults.value.length - searchResults.value.length);
@@ -2326,7 +2347,8 @@ const app = createApp({
       sortMode,
       allTags, tagFilterOpen, selectedTags, newTagInput, bulkTagInput,
       showCheckedOnly,
-      PRIORITY_CHOICES, priorityFilter, priorityHiddenCount, bulkPriorityInput,
+      mobileFiltersOpen, activeFilterLabels, clearAllFilters,
+      PRIORITY_CHOICES, PRIORITY_FILTER_LABELS, priorityFilter, priorityHiddenCount, bulkPriorityInput,
       entryPriority, entryPriorityChoices, setEntryPriority, bulkSetPriority,
       advSearchOpen, advFilters, advActiveCount, clearAdvFilters,
       listViewportRef, visibleRows, listInnerHeight, onListScroll, measureRowHeight,
@@ -2453,6 +2475,18 @@ const app = createApp({
         <input v-model="searchQuery" type="search" placeholder="検索 (CiteKey / タイトル / 著者)"
                class="search-input">
 
+        <button v-if="isMobile" class="tag-filter-header mobile-filter-toggle"
+                :aria-expanded="mobileFiltersOpen" @click="mobileFiltersOpen = !mobileFiltersOpen">
+          <span class="mobile-filter-label">絞り込み・並び順</span>
+          <span v-if="activeFilterLabels.length > 0" class="mobile-filter-active">{{ activeFilterLabels.join('・') }}</span>
+          <span class="tag-filter-actions">
+            <span v-if="activeFilterLabels.length > 0" class="tag-clear-btn"
+                  @click.stop="clearAllFilters()" title="絞り込みをすべて外す">✕</span>
+            <span class="tag-filter-chevron" :class="{ open: mobileFiltersOpen }">›</span>
+          </span>
+        </button>
+
+        <div v-show="!isMobile || mobileFiltersOpen">
         <!-- 詳細検索アコーディオン: title/author/year/journal を個別指定してAND/OR絞り込み。
              ここで母集団を絞ってから上の検索ボックスで曖昧検索をかけられる。 -->
         <div class="tag-filter">
@@ -2519,10 +2553,10 @@ const app = createApp({
           <label class="sort-selector-label" for="priority-filter">優先度</label>
           <select id="priority-filter" v-model="priorityFilter"
                   :class="{ active: priorityFilter !== 'normal' }">
-            <option value="normal">後回しを除く</option>
-            <option value="star1">★1 以上</option>
-            <option value="star2">★2 以上</option>
-            <option value="later">後回しのみ</option>
+            <option value="normal">{{ PRIORITY_FILTER_LABELS.normal }}</option>
+            <option value="star1">{{ PRIORITY_FILTER_LABELS.star1 }}</option>
+            <option value="star2">{{ PRIORITY_FILTER_LABELS.star2 }}</option>
+            <option value="later">{{ PRIORITY_FILTER_LABELS.later }}</option>
             <option value="all">すべて</option>
           </select>
           <button v-if="priorityFilter !== 'normal'" class="deselect-btn"
@@ -2537,6 +2571,8 @@ const app = createApp({
           <label class="sort-option" :class="{ active: sortMode === 'added_at' }">
             <input type="radio" v-model="sortMode" value="added_at">追加順
           </label>
+        </div>
+
         </div>
 
         <div class="sidebar-toolbar">
@@ -2601,7 +2637,8 @@ const app = createApp({
         </li>
       </ul>
 
-      <div class="sidebar-footer">
+      <!-- スマホでは、チェックするまで出さない（それまでは押せないボタンだけなので） -->
+      <div class="sidebar-footer" v-show="!isMobile || checkedKeys.size > 0">
         <div class="export-row">
           <button @click="exportSelected" class="btn btn-export"
                   :disabled="checkedKeys.size === 0">

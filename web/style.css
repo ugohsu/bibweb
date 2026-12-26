@@ -1573,6 +1573,22 @@ textarea.manual-input { resize: vertical; }
 .app-mobile .btn-add-entry { padding: 4px 7px; font-size: 12px; }
 .app-mobile .header-db { max-width: 100%; flex-basis: 100%; font-size: 11px; white-space: normal; }
 .app-mobile .sidebar { width: 100%; min-width: 0; border-right: none; }
+.app-mobile .mobile-filter-toggle { gap: 8px; padding: 9px 2px; margin-top: 4px; font-size: 13px; }
+.mobile-filter-label { flex-shrink: 0; }
+.mobile-filter-active {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  color: #e65100;
+}
+.app-mobile .mobile-filter-toggle .tag-clear-btn { padding: 4px 8px; }
+/* 長い CiteKey が横にはみ出して、一覧の下に横スクロールの棒が出るのを防ぐ */
+.app-mobile .entry-list { overflow-x: hidden; }
+.app-mobile .entry-key > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-mobile .entry-type-pill { flex-shrink: 0; }
 .app-mobile .detail-empty { display: none; }
 .app-mobile.mobile-detail-open .sidebar { display: none; }
 .app-mobile .detail-header { padding: 8px 10px; flex-wrap: wrap; gap: 6px 8px; }
