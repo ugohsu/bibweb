@@ -310,6 +310,12 @@ CREATE TABLE figure_images (
     LEFT JOIN fields f ON f.entry_id = e.id
   `;
 
+  // 優先度（extras の priority）: 行がない・整数でないものは 0、2 行以上なら大きいもの
+  function parsePriority(values) {
+    const nums = values.filter(v => /^\s*[+-]?[0-9]{1,9}\s*$/.test(v ?? '')).map(v => parseInt(v, 10));
+    return nums.length ? Math.max(...nums) : 0;
+  }
+
   function listEntries() {
     const entries = all(ENTRY_SUMMARY_SQL + ' GROUP BY e.id');
     const tagsById = new Map();
@@ -318,6 +324,12 @@ CREATE TABLE figure_images (
       tagsById.get(r.entry_id).push(r.extra_value);
     }
     for (const e of entries) e.tags = (tagsById.get(e.id) || []).sort(cmpStr);
+    const prioById = new Map();
+    for (const r of all("SELECT entry_id, extra_value FROM extras WHERE extra_key = 'priority'")) {
+      if (!prioById.has(r.entry_id)) prioById.set(r.entry_id, []);
+      prioById.get(r.entry_id).push(r.extra_value);
+    }
+    for (const e of entries) e.priority = parsePriority(prioById.get(e.id) || []);
     const keyed = entries.map(e => [sortKey(e), e]);
     keyed.sort((a, b) => cmpKey(a[0], b[0]));
     return keyed.map(x => x[1]);
@@ -328,6 +340,9 @@ CREATE TABLE figure_images (
     if (!e) return null;
     e.tags = all("SELECT extra_value FROM extras WHERE entry_id = ? AND extra_key = 'tags'", [e.id])
       .map(r => r.extra_value).sort(cmpStr);
+    e.priority = parsePriority(
+      all("SELECT extra_value FROM extras WHERE entry_id = ? AND extra_key = 'priority'", [e.id])
+        .map(r => r.extra_value));
     return e;
   }
 
@@ -551,6 +566,28 @@ CREATE TABLE figure_images (
     return [true, null];
   }
 
+  function setPriority(keys, priority) {
+    if (!Number.isInteger(priority) || priority < -1 || priority > 999) {
+      return [false, '優先度は -1 以上の整数にしてください'];
+    }
+    tx(() => {
+      const wanted = new Set(keys);
+      const ids = all('SELECT id, cite_key FROM entries').filter(r => wanted.has(r.cite_key)).map(r => r.id);
+      // extras に entry_id の索引がなく 1 件ずつ消すと遅いので、500 件ずつまとめて消す
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        run("DELETE FROM extras WHERE extra_key = 'priority' " +
+            `AND entry_id IN (${chunk.map(() => '?').join(',')})`, chunk);
+      }
+      if (priority !== 0) {
+        for (const id of ids) {
+          run("INSERT INTO extras (entry_id, extra_key, extra_value) VALUES (?, 'priority', ?)", [id, String(priority)]);
+        }
+      }
+    });
+    return [true, null];
+  }
+
   // ── /api/... の振り分け（bibweb の do_GET・do_POST・do_PUT・do_DELETE と同じ） ─
   function json(data, status = 200) {
     return new Response(JSON.stringify(data), {
@@ -602,6 +639,10 @@ CREATE TABLE figure_images (
       if (path === '/api/tags/bulk') {
         const [ok, err] = bulkAddTag(body.keys || [], body.name || '');
         return ok ? json({ ok: true }) : error(409, err);
+      }
+      if (path === '/api/priority') {
+        const [ok, err] = setPriority(body.keys || [], body.priority);
+        return ok ? json({ ok: true }) : error(400, err);
       }
       if (path === '/api/export') {
         return new Response(exportBib(body.keys || []),

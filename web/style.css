@@ -978,6 +978,54 @@ body {
 .sort-option.active { background: #e3f0fb; color: #1565c0; font-weight: 500; }
 .sort-option:not(.active):hover { background: #f5f5f5; }
 
+/* ─── Priority ──────────────────────────────────────────────────────────────── */
+.priority-filter select {
+  padding: 2px 4px;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  background: #fff;
+  color: #757575;
+  font-size: 12px;
+}
+.priority-filter select.active {
+  background: #fff3e0;
+  border-color: #fb8c00;
+  color: #e65100;
+  font-weight: 500;
+}
+.priority-hidden-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: #1565c0;
+  cursor: pointer;
+}
+.priority-hidden-btn:hover { text-decoration: underline; }
+
+.entry-star, .entry-later { font-size: 11px; font-family: inherit; white-space: nowrap; flex-shrink: 0; }
+.entry-star  { color: #ef6c00; }
+.entry-later { color: #757575; font-weight: 500; }
+/* 長い CiteKey で印が切れないように、印のある行では CiteKey のほうを縮める */
+.entry-key.marked > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-key.marked .entry-type-pill { flex-shrink: 0; }
+.entry-item.later .entry-info { opacity: 0.6; }
+.entry-empty-hidden { margin-top: 10px; }
+.entry-empty-hidden .btn { margin-left: 4px; }
+
+.priority-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.priority-choice {
+  padding: 5px 12px;
+  border: 1px solid #bdbdbd;
+  border-radius: 5px;
+  background: #fff;
+  color: #616161;
+  font-size: 13px;
+  cursor: pointer;
+}
+.priority-choice:hover { background: #f5f5f5; }
+.priority-choice.active { background: #e3f0fb; border-color: #1565c0; color: #1565c0; font-weight: 600; }
+
 /* ─── Tag pills in entry list ────────────────────────────────────────────────── */
 .entry-tags {
   display: flex;

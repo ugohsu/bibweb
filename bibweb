@@ -143,6 +143,13 @@ _ENTRY_SUMMARY_SQL = """
 """
 
 
+def parse_priority(values):
+    """extras の priority の値（文字列）から優先度を決める。行がない・整数でないものは 0。
+    bibdb のインポートなどで 2 行以上になっていたら、いちばん大きいものを使う。"""
+    nums = [int(v) for v in values if re.fullmatch(r'\s*[+-]?[0-9]{1,9}\s*', str(v or ''))]
+    return max(nums, default=0)
+
+
 def list_entries(db_path):
     with get_conn(db_path) as conn:
         rows = conn.execute(_ENTRY_SUMMARY_SQL + " GROUP BY e.id").fetchall()
@@ -155,6 +162,13 @@ def list_entries(db_path):
             tags_by_id.setdefault(tr["entry_id"], []).append(tr["extra_value"])
         for e in entries:
             e["tags"] = sorted(tags_by_id.get(e["id"], []))
+        prio_by_id = {}
+        for pr in conn.execute(
+            "SELECT entry_id, extra_value FROM extras WHERE extra_key = 'priority'"
+        ):
+            prio_by_id.setdefault(pr["entry_id"], []).append(pr["extra_value"])
+        for e in entries:
+            e["priority"] = parse_priority(prio_by_id.get(e["id"], []))
         entries.sort(key=_entry_sort_key)
         return entries
 
@@ -176,6 +190,10 @@ def get_entry_summary(db_path, cite_key):
             (entry["id"],)
         ).fetchall()
         entry["tags"] = sorted(tr["extra_value"] for tr in tag_rows)
+        entry["priority"] = parse_priority([r["extra_value"] for r in conn.execute(
+            "SELECT extra_value FROM extras WHERE entry_id = ? AND extra_key = 'priority'",
+            (entry["id"],)
+        )])
         return entry
 
 
@@ -719,6 +737,29 @@ def bulk_add_tag(db_path, cite_keys, tag_name):
             )
     return True, None
 
+
+def set_priority(db_path, cite_keys, priority):
+    """優先度をまとめて付け替える（1 件だけのときも同じ）。0 は「何も付けていない」と
+    同じなので、行を消す。"""
+    if isinstance(priority, bool) or not isinstance(priority, int) or not -1 <= priority <= 999:
+        return False, "優先度は -1 以上の整数にしてください"
+    with get_conn(db_path) as conn:
+        wanted = set(cite_keys)
+        ids = [r["id"] for r in conn.execute("SELECT id, cite_key FROM entries") if r["cite_key"] in wanted]
+        # extras に entry_id の索引がなく 1 件ずつ消すと遅いので、500 件ずつまとめて消す
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            conn.execute(
+                "DELETE FROM extras WHERE extra_key = 'priority' "
+                f"AND entry_id IN ({','.join('?' * len(chunk))})", chunk
+            )
+        if priority != 0:
+            conn.executemany(
+                "INSERT INTO extras (entry_id, extra_key, extra_value) VALUES (?, 'priority', ?)",
+                [(i, str(priority)) for i in ids]
+            )
+    return True, None
+
 # ─── Cache management ─────────────────────────────────────────────────────────
 
 def ensure_cache(force=False):
@@ -1004,6 +1045,15 @@ class BibWebHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             else:
                 self.send_error_json(409, err)
+
+        # POST /api/priority
+        elif path == "/api/priority":
+            body = self.read_json_body()
+            ok, err = set_priority(self.db_path, body.get("keys", []), body.get("priority"))
+            if ok:
+                self.send_json({"ok": True})
+            else:
+                self.send_error_json(400, err)
 
         # POST /api/export
         elif path == "/api/export":
