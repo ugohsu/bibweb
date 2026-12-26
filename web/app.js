@@ -1347,14 +1347,98 @@ const app = createApp({
     const priorityValues = computed(() =>
       [...new Set([...PRIORITY_CHOICES, ...entries.value.map(e => e.priority ?? 0)])].sort((a, b) => a - b)
     );
-    const priorityTop = computed(() => priorityMax.value ?? priorityValues.value[priorityValues.value.length - 1]);
     const priorityIsDefault = computed(() => priorityMin.value === 0 && priorityMax.value === null);
 
-    // 下限と上限が逆になったら入れ替える
-    function setPriorityRange(a, b) {
-      const hi = Math.max(a, b);
-      priorityMin.value = Math.min(a, b);
-      priorityMax.value = hi >= priorityValues.value[priorityValues.value.length - 1] ? null : hi;
+    // 数直線の上の位置（priorityValues の番号）。目盛りは値の差によらず等間隔に置く
+    const priorityLo = computed(() => {
+      const i = priorityValues.value.findIndex(v => v >= priorityMin.value);
+      return i < 0 ? priorityValues.value.length - 1 : i;
+    });
+    const priorityHi = computed(() => {
+      const vs = priorityValues.value;
+      if (priorityMax.value === null) return vs.length - 1;
+      return Math.max(priorityLo.value, vs.filter(v => v <= priorityMax.value).length - 1);
+    });
+    const priorityRangeText = computed(() => {
+      const [lo, hi] = [priorityLo.value, priorityHi.value].map(i => signed(priorityValues.value[i]));
+      return lo === hi ? lo : `${lo}〜${hi}`;
+    });
+    const priorityPos = i => `${(i / (priorityValues.value.length - 1)) * 100}%`;
+
+    function setPriorityRange(lo, hi) {
+      const vs = priorityValues.value;
+      priorityMin.value = vs[lo];
+      priorityMax.value = hi === vs.length - 1 ? null : vs[hi];
+    }
+
+    // 点を i へ動かす。もう一方を追い越すなら、押して一緒に動かす
+    function movePriorityHandle(handle, i, lo = priorityLo.value, hi = priorityHi.value) {
+      if (handle === 'lo') setPriorityRange(i, Math.max(hi, i));
+      else setPriorityRange(Math.min(lo, i), i);
+    }
+
+    // 数直線の操作: 引けば近いほうの点が動き、動かさずに離せば（押すだけなら）その値だけにする。
+    // 2 つの点が重なっているときは、動かし始めた向きで決める（左なら下限、右なら上限）。
+    const PRIORITY_DRAG_PX = 6;
+    const priorityTrackRef = ref(null);
+    let priorityDrag = null;
+
+    function priorityIndexAt(x) {
+      const r = priorityTrackRef.value.getBoundingClientRect();
+      const n = priorityValues.value.length - 1;
+      return Math.min(n, Math.max(0, Math.round(((x - r.left) / r.width) * n)));
+    }
+
+    function onPriorityDown(ev) {
+      if (priorityDrag || ev.button !== 0) return;
+      const r = priorityTrackRef.value.getBoundingClientRect();
+      const [lo, hi] = [priorityLo.value, priorityHi.value];
+      const at = i => r.left + (i / (priorityValues.value.length - 1)) * r.width;
+      const d = Math.abs(ev.clientX - at(lo)) - Math.abs(ev.clientX - at(hi));
+      priorityDrag = {
+        id: ev.pointerId, x: ev.clientX, lo, hi, moved: false,
+        min: priorityMin.value, max: priorityMax.value,
+        handle: lo === hi || d === 0 ? null : d < 0 ? 'lo' : 'hi',
+      };
+      ev.currentTarget.setPointerCapture(ev.pointerId);
+    }
+
+    function onPriorityMove(ev) {
+      const g = priorityDrag;
+      if (!g || ev.pointerId !== g.id) return;
+      const dx = ev.clientX - g.x;
+      if (!g.moved && Math.abs(dx) < PRIORITY_DRAG_PX) return;
+      g.moved = true;
+      if (!g.handle) g.handle = dx < 0 ? 'lo' : 'hi';
+      // 押した相手は、引いたまま戻せば元の位置に戻る（始めの位置から計算する）
+      movePriorityHandle(g.handle, priorityIndexAt(ev.clientX), g.lo, g.hi);
+    }
+
+    function onPriorityUp(ev) {
+      const g = priorityDrag;
+      if (!g || ev.pointerId !== g.id) return;
+      priorityDrag = null;
+      if (!g.moved) {
+        const i = priorityIndexAt(ev.clientX);
+        setPriorityRange(i, i);
+      }
+    }
+
+    // 縦に画面を送る動きに変わったときなど: 始めの範囲に戻す
+    function onPriorityCancel(ev) {
+      const g = priorityDrag;
+      if (!g || ev.pointerId !== g.id) return;
+      priorityDrag = null;
+      priorityMin.value = g.min;
+      priorityMax.value = g.max;
+    }
+
+    function onPriorityKey(handle, ev) {
+      const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[ev.key];
+      if (!step) return;
+      ev.preventDefault();
+      const i = (handle === 'lo' ? priorityLo.value : priorityHi.value) + step;
+      if (i >= 0 && i < priorityValues.value.length) movePriorityHandle(handle, i);
     }
 
     function resetPriorityRange() {
@@ -1374,7 +1458,7 @@ const app = createApp({
 
     const activeFilterLabels = computed(() => {
       const labels = [];
-      if (!priorityIsDefault.value) labels.push(`優先度 ${signed(priorityMin.value)}〜${signed(priorityTop.value)}`);
+      if (!priorityIsDefault.value) labels.push(`優先度 ${priorityRangeText.value}`);
       labels.push(...selectedTags.value);
       if (advActiveCount.value > 0) labels.push(`詳細検索 ${advActiveCount.value}`);
       return labels;
@@ -2350,8 +2434,9 @@ const app = createApp({
       allTags, tagFilterOpen, selectedTags, newTagInput, bulkTagInput,
       showCheckedOnly,
       mobileFiltersOpen, activeFilterLabels, clearAllFilters,
-      PRIORITY_CHOICES, signed, priorityMin, priorityTop, priorityValues, priorityIsDefault,
-      setPriorityRange, resetPriorityRange, showAllPriorities, priorityHiddenCount, bulkPriorityInput,
+      PRIORITY_CHOICES, signed, priorityValues, priorityIsDefault,
+      priorityLo, priorityHi, priorityPos, priorityTrackRef, setPriorityRange,
+      onPriorityDown, onPriorityMove, onPriorityUp, onPriorityCancel, onPriorityKey, resetPriorityRange, showAllPriorities, priorityHiddenCount, bulkPriorityInput,
       entryPriority, entryPriorityChoices, setEntryPriority, bulkSetPriority,
       advSearchOpen, advFilters, advActiveCount, clearAdvFilters,
       listViewportRef, visibleRows, listInnerHeight, onListScroll, measureRowHeight,
@@ -2554,16 +2639,28 @@ const app = createApp({
 
         <div class="sort-selector priority-filter">
           <span class="sort-selector-label">優先度</span>
-          <select id="priority-min" aria-label="優先度の下限" :class="{ active: !priorityIsDefault }"
-                  :value="priorityMin" @change="setPriorityRange(Number($event.target.value), priorityTop)">
-            <option v-for="v in priorityValues" :key="v" :value="v">{{ signed(v) }}</option>
-          </select>
-          〜
-          <select id="priority-max" aria-label="優先度の上限" :class="{ active: !priorityIsDefault }"
-                  :value="priorityTop" @change="setPriorityRange(priorityMin, Number($event.target.value))">
-            <option v-for="v in priorityValues" :key="v" :value="v">{{ signed(v) }}</option>
-          </select>
-          <button v-if="!priorityIsDefault" class="deselect-btn"
+          <!-- 数直線: 点を引いて範囲を、数字を押してその値だけを選ぶ -->
+          <div class="priority-line" :class="{ active: !priorityIsDefault }"
+               @pointerdown="onPriorityDown" @pointermove="onPriorityMove"
+               @pointerup="onPriorityUp" @pointercancel="onPriorityCancel">
+            <div class="priority-track" ref="priorityTrackRef">
+              <div class="priority-fill"
+                   :style="{ left: priorityPos(priorityLo), right: 'calc(100% - ' + priorityPos(priorityHi) + ')' }"></div>
+              <template v-for="(v, i) in priorityValues" :key="v">
+                <span class="priority-tick" :style="{ left: priorityPos(i) }"></span>
+                <button type="button" class="priority-num" :class="{ in: i >= priorityLo && i <= priorityHi }"
+                        :style="{ left: priorityPos(i) }" :title="signed(v) + ' だけにする'"
+                        @click="$event.detail === 0 && setPriorityRange(i, i)">{{ signed(v) }}</button>
+              </template>
+              <span v-for="h in ['lo', 'hi']" :key="h" class="priority-handle" role="slider" tabindex="0"
+                    :aria-label="h === 'lo' ? '優先度の下限' : '優先度の上限'"
+                    :aria-valuemin="priorityValues[0]" :aria-valuemax="priorityValues[priorityValues.length - 1]"
+                    :aria-valuenow="priorityValues[h === 'lo' ? priorityLo : priorityHi]"
+                    :style="{ left: priorityPos(h === 'lo' ? priorityLo : priorityHi) }"
+                    @keydown="onPriorityKey(h, $event)"></span>
+            </div>
+          </div>
+          <button class="deselect-btn" :style="{ visibility: priorityIsDefault ? 'hidden' : 'visible' }"
                   @click="resetPriorityRange()" title="初めの範囲 (0 以上) に戻す">✕</button>
         </div>
 
