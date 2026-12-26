@@ -1109,19 +1109,13 @@ const app = createApp({
     const tagFilterOpen = ref(false);
     const selectedTags  = ref(new Set());
 
-    // 優先度（extras の priority。-1 = 後回し、0 = 通常、1 以上 = ★）。何も付けて
-    // いなければ 0。既定では後回しを一覧に出さない。
-    const PRIORITY_CHOICES = [
-      { value: -1, label: '後回し' },
-      { value: 0,  label: '通常' },
-      { value: 1,  label: '★1' },
-      { value: 2,  label: '★2' },
-    ];
-    const priorityFilter    = ref('normal');  // 'normal' | 'star1' | 'star2' | 'later' | 'all'
+    // 優先度（extras の priority。-1 以上の整数で、何も付けていなければ 0）。一覧は
+    // 下限〜上限の範囲で絞る。既定は 0 以上で、-1 の文献は出さない。
+    const signed = n => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+    const PRIORITY_CHOICES  = [-1, 0, 1, 2];
+    const priorityMin       = ref(0);
+    const priorityMax       = ref(null);  // null = 上限なし（選択欄にはいちばん大きい値を出す）
     const bulkPriorityInput = ref('');
-    const PRIORITY_FILTER_LABELS = {
-      normal: '後回しを除く', star1: '★1 以上', star2: '★2 以上', later: '後回しのみ', all: '後回しも表示',
-    };
 
     // スマホの画面: 詳細検索・タグ・優先度・並び順を 1 行に畳み、一覧を広く見せる。
     // 畳んでいても、効いている条件は行の中に出す（絞ったまま忘れないように）。
@@ -1349,34 +1343,45 @@ const app = createApp({
         .sort((a, b) => b.score - a.score);
     });
 
-    function matchesPriorityFilter(e) {
-      const p = e.priority ?? 0;
-      switch (priorityFilter.value) {
-        case 'star1': return p >= 1;
-        case 'star2': return p >= 2;
-        case 'later': return p < 0;
-        case 'all':   return true;
-        default:      return p >= 0;
-      }
+    // 4. 優先度。+3 以上は画面からは付けないが、DB に入っていれば選択肢に足す
+    const priorityValues = computed(() =>
+      [...new Set([...PRIORITY_CHOICES, ...entries.value.map(e => e.priority ?? 0)])].sort((a, b) => a - b)
+    );
+    const priorityTop = computed(() => priorityMax.value ?? priorityValues.value[priorityValues.value.length - 1]);
+    const priorityIsDefault = computed(() => priorityMin.value === 0 && priorityMax.value === null);
+
+    // 下限と上限が逆になったら入れ替える
+    function setPriorityRange(a, b) {
+      const hi = Math.max(a, b);
+      priorityMin.value = Math.min(a, b);
+      priorityMax.value = hi >= priorityValues.value[priorityValues.value.length - 1] ? null : hi;
     }
 
-    // 4. 優先度
-    const searchResults = computed(() =>
-      priorityFilter.value === 'all'
-        ? matchedResults.value
-        : matchedResults.value.filter(r => matchesPriorityFilter(r.entry))
-    );
+    function resetPriorityRange() {
+      priorityMin.value = 0;
+      priorityMax.value = null;
+    }
+
+    function showAllPriorities() {
+      priorityMin.value = -1;
+      priorityMax.value = null;
+    }
+
+    const searchResults = computed(() => matchedResults.value.filter(r => {
+      const p = r.entry.priority ?? 0;
+      return p >= priorityMin.value && (priorityMax.value === null || p <= priorityMax.value);
+    }));
 
     const activeFilterLabels = computed(() => {
       const labels = [];
-      if (priorityFilter.value !== 'normal') labels.push(PRIORITY_FILTER_LABELS[priorityFilter.value]);
+      if (!priorityIsDefault.value) labels.push(`優先度 ${signed(priorityMin.value)}〜${signed(priorityTop.value)}`);
       labels.push(...selectedTags.value);
       if (advActiveCount.value > 0) labels.push(`詳細検索 ${advActiveCount.value}`);
       return labels;
     });
 
     function clearAllFilters() {
-      priorityFilter.value = 'normal';
+      resetPriorityRange();
       clearTagFilter();
       clearAdvFilters();
     }
@@ -1453,11 +1458,8 @@ const app = createApp({
       entries.value.find(e => e.cite_key === selectedEntry.value?.cite_key)?.priority ?? 0
     );
 
-    // ★3 以上は画面からは付けないが、DB に入っていれば選択肢に足して見せる
     const entryPriorityChoices = computed(() =>
-      entryPriority.value > 2
-        ? [...PRIORITY_CHOICES, { value: entryPriority.value, label: `★${entryPriority.value}` }]
-        : PRIORITY_CHOICES
+      PRIORITY_CHOICES.includes(entryPriority.value) ? PRIORITY_CHOICES : [...PRIORITY_CHOICES, entryPriority.value]
     );
 
     // datalist 用: まだ付いていないグローバルタグのみ
@@ -1715,7 +1717,7 @@ const app = createApp({
       if (bulkPriorityInput.value === '' || !keys.length) return;
       const value = Number(bulkPriorityInput.value);
       if (value < 0 && !confirm(
-        `${keys.length} 件を「後回し」にしますか？\nふだんの一覧には出なくなります（「後回しのみ」で見られます）。`)) return;
+        `${keys.length} 件の優先度を ${signed(value)} にしますか？\nふだんの一覧には出なくなります（優先度の下限を ${signed(value)} にすると見られます）。`)) return;
       const r = await api.setPriority(keys, value);
       const result = await r.json();
       if (result.error) { alert(result.error); return; }
@@ -2348,7 +2350,8 @@ const app = createApp({
       allTags, tagFilterOpen, selectedTags, newTagInput, bulkTagInput,
       showCheckedOnly,
       mobileFiltersOpen, activeFilterLabels, clearAllFilters,
-      PRIORITY_CHOICES, PRIORITY_FILTER_LABELS, priorityFilter, priorityHiddenCount, bulkPriorityInput,
+      PRIORITY_CHOICES, signed, priorityMin, priorityTop, priorityValues, priorityIsDefault,
+      setPriorityRange, resetPriorityRange, showAllPriorities, priorityHiddenCount, bulkPriorityInput,
       entryPriority, entryPriorityChoices, setEntryPriority, bulkSetPriority,
       advSearchOpen, advFilters, advActiveCount, clearAdvFilters,
       listViewportRef, visibleRows, listInnerHeight, onListScroll, measureRowHeight,
@@ -2550,17 +2553,18 @@ const app = createApp({
         </div>
 
         <div class="sort-selector priority-filter">
-          <label class="sort-selector-label" for="priority-filter">優先度</label>
-          <select id="priority-filter" v-model="priorityFilter"
-                  :class="{ active: priorityFilter !== 'normal' }">
-            <option value="normal">{{ PRIORITY_FILTER_LABELS.normal }}</option>
-            <option value="star1">{{ PRIORITY_FILTER_LABELS.star1 }}</option>
-            <option value="star2">{{ PRIORITY_FILTER_LABELS.star2 }}</option>
-            <option value="later">{{ PRIORITY_FILTER_LABELS.later }}</option>
-            <option value="all">すべて</option>
+          <span class="sort-selector-label">優先度</span>
+          <select id="priority-min" aria-label="優先度の下限" :class="{ active: !priorityIsDefault }"
+                  :value="priorityMin" @change="setPriorityRange(Number($event.target.value), priorityTop)">
+            <option v-for="v in priorityValues" :key="v" :value="v">{{ signed(v) }}</option>
           </select>
-          <button v-if="priorityFilter !== 'normal'" class="deselect-btn"
-                  @click="priorityFilter = 'normal'" title="後回しを除く に戻す">✕</button>
+          〜
+          <select id="priority-max" aria-label="優先度の上限" :class="{ active: !priorityIsDefault }"
+                  :value="priorityTop" @change="setPriorityRange(priorityMin, Number($event.target.value))">
+            <option v-for="v in priorityValues" :key="v" :value="v">{{ signed(v) }}</option>
+          </select>
+          <button v-if="!priorityIsDefault" class="deselect-btn"
+                  @click="resetPriorityRange()" title="初めの範囲 (0 以上) に戻す">✕</button>
         </div>
 
         <div class="sort-selector">
@@ -2587,9 +2591,9 @@ const app = createApp({
           <button v-if="checkedKeys.size > 0" @click="checkedKeys = new Set()"
                   class="deselect-btn" title="選択解除">✕</button>
           <span class="entry-count">{{ filteredEntries.length }} 件<template
-            v-if="priorityFilter === 'normal' && priorityHiddenCount > 0"> (<button
-            class="priority-hidden-btn" @click="priorityFilter = 'all'"
-            title="後回しも一覧に出す">後回し {{ priorityHiddenCount }} 件</button>)</template></span>
+            v-if="priorityHiddenCount > 0"> (<button
+            class="priority-hidden-btn" @click="showAllPriorities()"
+            title="優先度の範囲の外にある文献も出す">ほか {{ priorityHiddenCount }} 件</button>)</template></span>
         </div>
       </div>
 
@@ -2612,8 +2616,8 @@ const app = createApp({
           <div class="entry-info">
             <div class="entry-key" :class="{ marked: row.r.entry.priority }">
               <span v-html="row.r.hl.cite_key"></span>
-              <span v-if="row.r.entry.priority > 0" class="entry-star">★{{ row.r.entry.priority }}</span>
-              <span v-else-if="row.r.entry.priority < 0" class="entry-later">後回し</span>
+              <span v-if="row.r.entry.priority > 0" class="entry-star">{{ signed(row.r.entry.priority) }}</span>
+              <span v-else-if="row.r.entry.priority < 0" class="entry-later">{{ signed(row.r.entry.priority) }}</span>
               <span class="entry-type-pill">{{ row.r.entry.entry_type }}</span>
             </div>
             <div class="entry-title" v-html="row.r.hl.title || '(no title)'"></div>
@@ -2631,8 +2635,8 @@ const app = createApp({
         <li v-if="searchResults.length === 0" class="entry-empty">
           一致するエントリがありません
           <div v-if="priorityHiddenCount > 0" class="entry-empty-hidden">
-            {{ priorityFilter === 'normal' ? '後回しに' : '優先度の絞り込みの外に' }} {{ priorityHiddenCount }} 件あります
-            <button class="btn btn-cancel" @click="priorityFilter = 'all'">表示する</button>
+            優先度の範囲の外に {{ priorityHiddenCount }} 件あります
+            <button class="btn btn-cancel" @click="showAllPriorities()">表示する</button>
           </div>
         </li>
       </ul>
@@ -2666,7 +2670,7 @@ const app = createApp({
         <div v-if="checkedKeys.size > 0" class="bulk-tag-row">
           <select v-model="bulkPriorityInput" class="bulk-tag-input" aria-label="優先度を一括変更">
             <option value="">優先度を一括変更...</option>
-            <option v-for="c in PRIORITY_CHOICES" :key="c.value" :value="String(c.value)">{{ c.label }}</option>
+            <option v-for="v in PRIORITY_CHOICES" :key="v" :value="String(v)">{{ signed(v) }}</option>
           </select>
           <button @click="bulkSetPriority" class="btn btn-save"
                   :disabled="bulkPriorityInput === ''">変更</button>
@@ -2764,10 +2768,10 @@ const app = createApp({
           <div class="info-section">
             <div class="info-section-label">優先度</div>
             <div class="priority-choices">
-              <button v-for="c in entryPriorityChoices" :key="c.value"
-                      class="priority-choice" :class="{ active: entryPriority === c.value }"
-                      :aria-pressed="entryPriority === c.value"
-                      @click="setEntryPriority(c.value)">{{ c.label }}</button>
+              <button v-for="v in entryPriorityChoices" :key="v"
+                      class="priority-choice" :class="{ active: entryPriority === v }"
+                      :aria-pressed="entryPriority === v"
+                      @click="setEntryPriority(v)">{{ signed(v) }}</button>
             </div>
           </div>
 
